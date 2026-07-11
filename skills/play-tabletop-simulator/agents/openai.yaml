@@ -1,0 +1,5 @@
+interface:
+  display_name: "Play Tabletop Simulator"
+  short_description: "Batch TTS reads and safe game actions"
+  default_prompt:
+    "Use $play-tabletop-simulator to inspect this TTS game and take the next legal action."

@@ -94,6 +94,21 @@ Restart the MCP host after changing the configuration, then try:
 
 Call `get_connection_status` first when diagnosing a setup.
 
+### Optional Codex skill
+
+The repository includes `skills/play-tabletop-simulator`, a reusable Codex skill with a batch runner
+that keeps multiple reads and verified actions in one MCP server session. Install it for local
+discovery with:
+
+```bash
+mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills"
+ln -s "$(pwd)/skills/play-tabletop-simulator" \
+  "${CODEX_HOME:-$HOME/.codex}/skills/play-tabletop-simulator"
+```
+
+The skill remains game-agnostic. Keep game-specific saves, GUID maps, rules notes, and test ledgers
+outside the repository.
+
 ### Install from npm after the package release
 
 The GitHub source may be available before the first npm publication. Once `tabletop-simulator-mcp`
