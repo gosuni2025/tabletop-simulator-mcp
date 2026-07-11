@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "tabletop-simulator": {
+      "command": "npx",
+      "args": ["-y", "tabletop-simulator-mcp@latest", "--view", "public"]
+    }
+  }
+}
