@@ -11,15 +11,19 @@ game.
 ## What it can do
 
 - Read a deterministic, paginated snapshot of objects on the table.
-- Read one object by its six-character TTS GUID.
+- Read one object by its TTS GUID (normally six characters; scripted saves may use named IDs).
+- Inspect bounded metadata for scripted buttons on visible objects.
 - Report seated player colors and hand counts without exposing Steam identities.
 - Hide other players' hand objects and redact face-down Card/Deck identities by default.
-- Optionally move, rotate, flip, roll, shuffle, and deal through bounded tools.
+- Optionally move, rotate, flip, roll, shuffle, deal, and press a previously inspected scripted
+  button through bounded tools.
 - Connect without installing a Workshop mod or changing a save file.
 - Run entirely on `127.0.0.1` over stdio and TTS's official External Editor API.
 
-The server deliberately does **not** expose arbitrary Lua, Save & Play, scripts, UI XML, GM Notes,
-container contents, asset URLs, spawn, clone, or destroy operations.
+The server deliberately does **not** expose arbitrary Lua, direct mod-function invocation, Save &
+Play, scripts, UI XML, GM Notes, container contents, asset URLs, spawn, clone, or destroy
+operations. Pressing a scripted button does run the callback supplied by the loaded save, so use
+that tool only with trusted saves and Workshop mods.
 
 ## Quick start
 
@@ -115,20 +119,28 @@ Read tools are always available:
 | `get_connection_status` | Ping the loaded TTS game and report bridge/access status.   |
 | `get_game_state`        | Return a filtered, paginated table snapshot sorted by GUID. |
 | `get_object`            | Return one filtered object, or `available=false`.           |
+| `get_object_buttons`    | List sanitized scripted-button metadata for one object.     |
 
 Write tools appear only with `--allow-write`:
 
-| Tool             | Purpose                                                                    |
-| ---------------- | -------------------------------------------------------------------------- |
-| `move_object`    | Move an object and optionally rotate it.                                   |
-| `flip_object`    | Flip an unlocked, unheld object.                                           |
-| `roll_object`    | Randomly roll a Dice or Coin.                                              |
-| `shuffle_object` | Randomly shuffle a Deck or Bag without returning its contents/order.       |
-| `deal_cards`     | Deal 1–20 items to a currently seated player without returning identities. |
+| Tool                  | Purpose                                                                    |
+| --------------------- | -------------------------------------------------------------------------- |
+| `move_object`         | Move an object and optionally rotate it.                                   |
+| `flip_object`         | Flip an unlocked, unheld object.                                           |
+| `roll_object`         | Randomly roll a Dice or Coin.                                              |
+| `shuffle_object`      | Randomly shuffle a Deck or Bag without returning its contents/order.       |
+| `deal_cards`          | Deal 1–20 items to a currently seated player without returning identities. |
+| `press_object_button` | Invoke an enabled button identified with `get_object_buttons`.             |
 
-Mutation tools reject non-visible, locked, held, or non-interactable source objects. After accepting
-an action, the server polls TTS briefly and reports whether the target settled. A timeout does not
-necessarily mean the physical action failed; it may still be moving in the game.
+Physical mutation tools reject non-visible, locked, held, or non-interactable source objects.
+Scripted-button presses instead revalidate the button index, callback owner, seated player, and
+visibility immediately before invocation. After accepting an action, the server polls TTS briefly
+and reports whether the target settled. A timeout does not necessarily mean the action failed; it
+may still be running in the game.
+
+For `press_object_button`, `final_object` and `settled` describe the object that owns the button,
+not every side effect produced by its callback. Read the affected table state again to verify the
+game-specific result.
 
 ## Visibility modes
 
@@ -174,7 +186,7 @@ long descriptions are only returned by `get_object`, but this does not make thei
 
 ```text
 --view <mode>                 public (default), player:<Color>, or omniscient
---allow-write                 Register move/flip/roll/shuffle/deal tools
+--allow-write                 Register physical-action and scripted-button tools
 --command-port <port>         TTS receive port (default: 39999)
 --event-port <port>           MCP callback port (default: 39998)
 --request-timeout-ms <ms>     RPC timeout, 250..60000 (default: 5000)
@@ -213,8 +225,8 @@ a reverse TCP connection and has no length prefix or newline framing. This imple
 - reconstructs JSON values across arbitrary TCP chunks;
 - serializes Lua calls;
 - wraps fixed Lua templates in `pcall`;
-- puts a private request UUID inside each return value instead of depending on undocumented
-  `returnID` behavior.
+- includes TTS's de-facto-required `returnID` to request a return callback, while correlating the
+  response with a private UUID inside the returned envelope.
 
 State comes from the [Base API](https://api.tabletopsimulator.com/base/) and
 [Object API](https://api.tabletopsimulator.com/object/), not the External Editor API's “Get Lua
@@ -226,7 +238,8 @@ Scripts” command. Object references are converted into explicitly allow-listed
 - No screenshots or vision input.
 - No remote/HTTP transport; both processes must run on the same machine.
 - No specific-card extraction from containers.
-- No scripted-button invocation or arbitrary mod functions.
+- No arbitrary Lua or direct invocation of mod functions that are not exposed as object buttons.
+- Scripted-button callbacks can have save-specific effects that this generic server cannot predict.
 - No complete Fog of War/Hidden Zone equivalence guarantee.
 - No anti-cheat guarantee for per-object hiders or information remembered from an earlier visible
   state.

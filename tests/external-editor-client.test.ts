@@ -26,10 +26,22 @@ describe("ExternalEditorClient", () => {
 
     const resultPromise = client.execute<{ answer: number }>("return { answer = 42 }");
     const request = await fake.nextRequest();
+    expect(request).toMatchObject({ messageID: 3, returnID: 1 });
     await fake.respondToExecute(request, { answer: 42 }, { chunkSizes: [1, 2, 3, 5, 8] });
 
     await expect(resultPromise).resolves.toEqual({ answer: 42 });
     expect(client.pendingRequestCount).toBe(0);
+  });
+
+  it("targets an object script when requested", async () => {
+    const { client, fake } = await createHarness();
+
+    const resultPromise = client.execute<boolean>("return true", { targetGuid: "64a613" });
+    const request = await fake.nextRequest();
+    expect(request).toMatchObject({ guid: "64a613", messageID: 3, returnID: 1 });
+    await fake.respondToExecute(request, true);
+
+    await expect(resultPromise).resolves.toBe(true);
   });
 
   it("ignores unrelated protocol messages while waiting", async () => {
@@ -55,6 +67,7 @@ describe("ExternalEditorClient", () => {
     await expect(firstPromise).resolves.toBe(1);
 
     const secondRequest = await fake.nextRequest();
+    expect(secondRequest).toMatchObject({ messageID: 3, returnID: 2 });
     await fake.respondToExecute(secondRequest, 2);
     await expect(secondPromise).resolves.toBe(2);
   });
@@ -95,6 +108,22 @@ describe("ExternalEditorClient", () => {
     const secondRequest = await fake.nextRequest(250);
     await fake.respondToExecute(secondRequest, 2);
     await expect(secondOutcome).resolves.toBe(2);
+  });
+
+  it("surfaces a compile error from an object-targeted request", async () => {
+    const { client, fake } = await createHarness(1_000);
+
+    const resultPromise = client.execute("this is not valid lua", { targetGuid: "64a613" });
+    await fake.nextRequest();
+    await fake.respond({
+      error: "chunk_0:(1,1-4): unexpected symbol near 'this'",
+      errorMessagePrefix: "Error in Object Script: ",
+      guid: "64a613",
+      messageID: 3,
+    });
+
+    await expect(resultPromise).rejects.toThrow(TtsLuaError);
+    await expect(resultPromise).rejects.toThrow(/unexpected symbol/);
   });
 
   it("times out when TTS never calls back", async () => {

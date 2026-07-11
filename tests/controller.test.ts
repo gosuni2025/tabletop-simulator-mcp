@@ -14,6 +14,56 @@ afterEach(async () => {
 });
 
 describe("TtsController", () => {
+  it("resolves a button owner then executes the callback in that script environment", async () => {
+    const { controller, fake } = await createHarness();
+    const action = {
+      altClick: false,
+      buttonIndex: 0,
+      guid: "64a613",
+      kind: "press_button",
+      playerColor: "White",
+    } satisfies SafeAction;
+
+    const resultPromise = controller.performAction(action);
+    const ownerRequest = await fake.nextRequest();
+    expect(ownerRequest).toMatchObject({ guid: "-1", messageID: 3 });
+    await fake.respondToExecute(ownerRequest, { button_owner_guid: "64a613" });
+
+    const actionRequest = await fake.nextRequest();
+    expect(actionRequest).toMatchObject({ guid: "64a613", messageID: 3 });
+    expect(actionRequest).toHaveProperty("script", expect.stringContaining("_G[click_function]"));
+    await fake.respondToExecute(actionRequest, {
+      accepted: true,
+      action: "press_button",
+      guid: "64a613",
+    });
+
+    for (let index = 0; index < 2; index += 1) {
+      const motionRequest = await fake.nextRequest();
+      await fake.respondToExecute(motionRequest, {
+        exists: true,
+        held: false,
+        resting: true,
+        smooth_moving: false,
+      });
+    }
+
+    const lookupRequest = await fake.nextRequest();
+    await fake.respondToExecute(lookupRequest, {
+      available: true,
+      object: objectSummary({
+        position: { x: 0, y: 1, z: 0 },
+        rotation: { x: 0, y: 0, z: 0 },
+      }),
+    });
+
+    await expect(resultPromise).resolves.toMatchObject({
+      accepted: true,
+      action: "press_button",
+      guid: "64a613",
+    });
+  });
+
   it("reports move target_reached independently from settled", async () => {
     const { controller, fake } = await createHarness();
     const baseAction = {

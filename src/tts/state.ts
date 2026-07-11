@@ -64,6 +64,21 @@ export interface ObjectLookup {
   object?: ObjectSummary;
 }
 
+export interface ObjectButtonSummary {
+  enabled: boolean;
+  index: number;
+  label: string;
+  tooltip: string;
+}
+
+export interface ObjectButtonsLookup {
+  available: boolean;
+  buttons?: ObjectButtonSummary[];
+  guid?: string;
+  name?: string;
+  redacted?: boolean;
+}
+
 export interface MotionState {
   exists: boolean;
   held: boolean;
@@ -95,6 +110,17 @@ export function buildGetObjectLua(guid: string, view: ViewMode): string {
   };
 
   return `${COMMON_INSPECTION_LUA}\nlocal __args = ${luaJson(args)}\nreturn __tts_mcp_get_object(__args)`;
+}
+
+export function buildGetObjectButtonsLua(guid: string, view: ViewMode): string {
+  const args = {
+    guid,
+    mode: "buttons",
+    detail: false,
+    ...viewArgs(view),
+  };
+
+  return `${COMMON_INSPECTION_LUA}\nlocal __args = ${luaJson(args)}\nreturn __tts_mcp_get_object_buttons(__args)`;
 }
 
 export function buildMotionStateLua(guid: string): string {
@@ -180,22 +206,22 @@ local function __tts_mcp_player_context(args)
   local hand_owner_by_guid = {}
   local hand_count_by_color = {}
   local players = {}
-  local colors = {
-    "White", "Brown", "Red", "Orange", "Yellow", "Green",
-    "Teal", "Blue", "Purple", "Pink", "Grey", "Black"
-  }
 
-  for _, color in ipairs(colors) do
-    local player = Player[color]
-    local object_count = 0
-    for hand_index = 1, player.getHandCount() do
-      local hand_objects = player.getHandObjects(hand_index)
-      object_count = object_count + #hand_objects
-      for _, object in ipairs(hand_objects) do
-        hand_owner_by_guid[object.getGUID()] = color
+  for _, color in ipairs(Player.getColors()) do
+    -- Grey is the spectator color and is listed by getColors(), but it has no
+    -- Player userdata and cannot be indexed through Player["Grey"].
+    if color ~= "Grey" then
+      local player = Player[color]
+      local object_count = 0
+      for hand_index = 1, player.getHandCount() do
+        local hand_objects = player.getHandObjects(hand_index)
+        object_count = object_count + #hand_objects
+        for _, object in ipairs(hand_objects) do
+          hand_owner_by_guid[object.getGUID()] = color
+        end
       end
+      hand_count_by_color[color] = object_count
     end
-    hand_count_by_color[color] = object_count
   end
 
   for _, player in ipairs(Player.getPlayers()) do
@@ -319,11 +345,16 @@ local function __tts_mcp_inspect_object(object, args, hand_owner_by_guid)
       end
     end
 
-    local rotation_value = object.getRotationValue()
-    if type(rotation_value) == "number" then
-      summary.rotation_value = rotation_value
-    elseif type(rotation_value) == "string" and string.sub(rotation_value, 1, 1) ~= "#" then
-      summary.rotation_value = __tts_mcp_truncate(rotation_value, 100)
+    -- Some TTS object types throw a native NullReferenceException instead of
+    -- returning nil from getRotationValue(). Dice and Coin are the safe,
+    -- gameplay-relevant types for this generic bridge.
+    if object_type == "Dice" or object_type == "Coin" then
+      local rotation_value = object.getRotationValue()
+      if type(rotation_value) == "number" then
+        summary.rotation_value = rotation_value
+      elseif type(rotation_value) == "string" and string.sub(rotation_value, 1, 1) ~= "#" then
+        summary.rotation_value = __tts_mcp_truncate(rotation_value, 100)
+      end
     end
   end
 
@@ -436,5 +467,47 @@ local function __tts_mcp_get_object(args)
   end
 
   return { available = true, object = summary }
+end
+
+local function __tts_mcp_get_object_buttons(args)
+  local object = getObjectFromGUID(args.guid)
+  if not object or object.isDestroyed() then
+    return { available = false }
+  end
+
+  local hand_owner_by_guid = __tts_mcp_player_context(args)
+  local ok, summary = pcall(__tts_mcp_inspect_object, object, args, hand_owner_by_guid)
+  if not ok or not summary then
+    return { available = false }
+  end
+
+  local result = {
+    available = true,
+    guid = args.guid,
+    buttons = {}
+  }
+  if summary.name then
+    result.name = summary.name
+  end
+  if summary.redacted then
+    result.redacted = true
+    return result
+  end
+
+  for _, button in ipairs(object.getButtons() or {}) do
+    if #result.buttons >= 64 then
+      break
+    end
+    local click_function = tostring(button.click_function or "")
+    table.insert(result.buttons, {
+      index = button.index,
+      label = __tts_mcp_truncate(button.label, 200),
+      tooltip = __tts_mcp_truncate(button.tooltip, 500),
+      enabled = click_function ~= "" and click_function ~= "none"
+    })
+  end
+
+  table.sort(result.buttons, function(left, right) return left.index < right.index end)
+  return result
 end
 `.trim();

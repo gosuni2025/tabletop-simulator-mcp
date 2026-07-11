@@ -20,6 +20,7 @@ export interface CustomOutboundMessage {
 export interface ExecuteLuaMessage {
   messageID: 3;
   guid: string;
+  returnID: number;
   script: string;
 }
 

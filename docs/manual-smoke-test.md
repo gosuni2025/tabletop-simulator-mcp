@@ -14,6 +14,8 @@ Create or load a table with:
 - a Hidden Zone containing a pawn, die, and deck whose GUIDs you record before hiding them;
 - a public face-down card named `SECRET_FACE_NAME`, described as `SECRET_FACE_DESCRIPTION`, and
   tagged `SECRET_FACE_TAG` with normal face-down hiding enabled;
+- a trusted scripted object with one button whose object-owned callback causes an obvious,
+  reversible table change;
 - if convenient, a multi-state card/object so the face-down response can also be checked for
   `state_id`.
 
@@ -37,7 +39,8 @@ npx @modelcontextprotocol/inspector node dist/index.js --view public
 
 1. Call `get_connection_status`; confirm `connected=true`, `callback_listening=true`,
    `access=read-only`, and `view=public`.
-2. List tools. Confirm only `get_connection_status`, `get_game_state`, and `get_object` are present.
+2. List tools. Confirm only `get_connection_status`, `get_game_state`, `get_object`, and
+   `get_object_buttons` are present.
 3. Call `get_game_state` with `limit=200`. Confirm objects are sorted by GUID and the response
    contains no scripts, GM Notes, asset URLs, container contents, or individual hand objects.
 4. Confirm the response has no `omitted_private_objects` field. Add or remove an object inside the
@@ -69,7 +72,7 @@ Start write-enabled public mode:
 npx @modelcontextprotocol/inspector node dist/index.js --view public --allow-write
 ```
 
-1. List tools and confirm the five mutation tools are now present.
+1. List tools and confirm the six mutation tools are now present.
 2. Use visible objects to move the pawn, flip the public card, roll the die, shuffle the deck, and
    deal one card to a valid hand index. Confirm locked, held, and non-interactable objects are
    rejected.
@@ -80,7 +83,11 @@ npx @modelcontextprotocol/inspector node dist/index.js --view public --allow-wri
    state, quantity, or other object details.
 5. Try the same applicable calls with a nonexistent six-character GUID. Confirm its error is
    indistinguishable from the hidden-object error.
-6. Confirm shuffling and dealing never return contained card names or order.
+6. Call `get_object_buttons` for the trusted scripted object. Confirm callback names and Lua code
+   are absent, then call `press_object_button` with one returned enabled index. Verify the object's
+   own callback runs, including when its function owner is the object rather than Global.
+7. Confirm an unknown or disabled button index is rejected, and that shuffling and dealing never
+   return contained card names or order.
 
 Repeat one hidden-object denial in `--view player:Blue --allow-write`. Also place a known card in
 Red's hand under normal hand hiding and confirm Blue's view cannot mutate it by GUID.

@@ -49,6 +49,7 @@ export interface ExecuteLuaOptions<T> {
   mayMutate?: boolean;
   schema?: z.ZodType<T>;
   signal?: AbortSignal;
+  targetGuid?: string;
 }
 
 interface PendingRequest {
@@ -57,6 +58,7 @@ interface PendingRequest {
   parseValue?: (value: unknown) => unknown;
   reject: (error: Error) => void;
   resolve: (value: unknown) => void;
+  targetGuid: string;
   timer?: NodeJS.Timeout;
 }
 
@@ -73,6 +75,7 @@ export class ExternalEditorClient extends EventEmitter {
   #server: Server | undefined;
   #queueTail: Promise<void> = Promise.resolve();
   #activeRequestId: string | undefined;
+  #nextReturnId = 1;
   #closed = false;
 
   public constructor(options: ExternalEditorClientOptions) {
@@ -184,9 +187,12 @@ export class ExternalEditorClient extends EventEmitter {
 
     const requestId = randomUUID();
     const script = wrapLuaRequest(body, requestId);
+    const returnID = this.#nextReturnId;
+    this.#nextReturnId = returnID >= 2_147_483_647 ? 1 : returnID + 1;
     const message: ExecuteLuaMessage = {
-      guid: "-1",
+      guid: options.targetGuid ?? "-1",
       messageID: 3,
+      returnID,
       script,
     };
 
@@ -198,6 +204,7 @@ export class ExternalEditorClient extends EventEmitter {
         ...(schema ? { parseValue: (value: unknown): T => schema.parse(value) } : {}),
         reject,
         resolve: resolve as (value: unknown) => void,
+        targetGuid: options.targetGuid ?? "-1",
       });
     });
     // A callback can reject this promise while the command socket is still
@@ -376,14 +383,21 @@ export class ExternalEditorClient extends EventEmitter {
   }
 
   #handleLuaError(message: Extract<InboundMessage, { messageID: 3 }>): void {
-    if (message.guid !== "-1" || !this.#activeRequestId) {
+    if (!this.#activeRequestId) {
       return;
     }
 
-    const pending = this.#takePending(this.#activeRequestId);
-    if (!pending) {
+    const activeRequestId = this.#activeRequestId;
+    const activePending = this.#pending.get(activeRequestId);
+    if (
+      !activePending ||
+      (message.guid !== undefined && message.guid !== activePending.targetGuid)
+    ) {
       return;
     }
+
+    const pending = this.#takePending(activeRequestId);
+    if (!pending) return;
 
     const detail = typeof message.error === "string" ? message.error : "Lua compilation failed.";
     const prefix =

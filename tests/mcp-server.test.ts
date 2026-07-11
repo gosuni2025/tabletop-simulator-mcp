@@ -21,6 +21,7 @@ describe("MCP tool surface", () => {
       "get_connection_status",
       "get_game_state",
       "get_object",
+      "get_object_buttons",
     ]);
     for (const tool of listed.tools) {
       expect(tool.annotations).toMatchObject({
@@ -40,13 +41,16 @@ describe("MCP tool surface", () => {
       "get_connection_status",
       "get_game_state",
       "get_object",
+      "get_object_buttons",
       "move_object",
+      "press_object_button",
       "roll_object",
       "shuffle_object",
     ]);
     for (const name of [
       "move_object",
       "flip_object",
+      "press_object_button",
       "roll_object",
       "shuffle_object",
       "deal_cards",
@@ -73,6 +77,21 @@ describe("MCP tool surface", () => {
       connected: false,
       view: "public",
     });
+  });
+
+  it("accepts named object IDs used by scripted saves", async () => {
+    const { client } = await createConnectedMcp(false);
+    const result = await client.callTool({
+      arguments: { guid: "ucache_damage" },
+      name: "get_object",
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.content).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ text: expect.stringContaining("-32602") }),
+      ]),
+    );
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { luaLongString, luaString, wrapLuaRequest } from "../src/tts/lua.js";
-import { buildActionLua } from "../src/tts/actions.js";
+import { buildActionLua, buildButtonOwnerLua } from "../src/tts/actions.js";
 import { buildGameStateLua, buildGetObjectLua } from "../src/tts/state.js";
 
 describe("Lua generation", () => {
@@ -44,6 +44,8 @@ describe("Lua generation", () => {
   it("maps every hand index and preserves all TTS hand-hiding modes", () => {
     const script = buildGameStateLua({ limit: 100, offset: 0 }, { kind: "player", color: "Blue" });
 
+    expect(script).toContain("ipairs(Player.getColors())");
+    expect(script).toContain('if color ~= "Grey" then');
     expect(script).toContain("for hand_index = 1, player.getHandCount() do");
     expect(script).toContain("player.getHandObjects(hand_index)");
     expect(script).toContain("local hiding = Hands.hiding or 1");
@@ -104,6 +106,7 @@ describe("Lua generation", () => {
     expect(stateScript).toContain("__tts_mcp_truncate(object.getName(), 200)");
     expect(stateScript).toContain("__tts_mcp_string_list(object.getTags(), 20, 64)");
     expect(stateScript).toContain("__tts_mcp_truncate(object.getDescription(), 1000)");
+    expect(stateScript).toContain('if object_type == "Dice" or object_type == "Coin" then');
   });
 
   it("applies the configured view before every mutation precondition", () => {
@@ -118,6 +121,8 @@ describe("Lua generation", () => {
 
     expect(script).toContain('"view_kind":"player"');
     expect(script).toContain('"viewer_color":"Blue"');
+    expect(script).toContain("ipairs(Player.getColors())");
+    expect(script).toContain('if color ~= "Grey" then');
     expect(script).toContain("for hand_index = 1, player.getHandCount() do");
     expect(script).toContain("player.getHandObjects(hand_index)");
     expect(script).toContain("local hiding = Hands.hiding or 1");
@@ -126,5 +131,33 @@ describe("Lua generation", () => {
     expect(script).toContain('error("ACTION_REJECTED: object is not available", 0)');
     expect(visibilityCheck).toBeGreaterThan(-1);
     expect(lockCheck).toBeGreaterThan(visibilityCheck);
+  });
+
+  it("denies guessed buttons when the object's identity is redacted", () => {
+    const action = {
+      altClick: false,
+      buttonIndex: 0,
+      guid: "abc123",
+      kind: "press_button",
+      playerColor: "Blue",
+    } as const;
+    const ownerScript = buildButtonOwnerLua(action, { kind: "public" });
+    const actionScript = buildActionLua(action, { kind: "public" }, "abc123");
+
+    for (const script of [ownerScript, actionScript]) {
+      expect(script).toContain("local function __tts_mcp_button_visible(object)");
+      expect(script).toContain(
+        "object.is_face_down == true and object.hide_when_face_down == true",
+      );
+      expect(script).toContain("object.tooltip == false");
+      expect(script).toContain('error("ACTION_REJECTED: object is not available", 0)');
+    }
+
+    expect(ownerScript.indexOf("not __tts_mcp_button_visible(__object)")).toBeLessThan(
+      ownerScript.indexOf("local selected_button = nil"),
+    );
+    expect(actionScript.indexOf("not __tts_mcp_button_visible(__object)")).toBeLessThan(
+      actionScript.indexOf("local selected_button = nil"),
+    );
   });
 });

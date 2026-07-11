@@ -3,17 +3,25 @@ import * as z from "zod/v4";
 
 import type { AppConfig } from "../config.js";
 import { viewToString } from "../config.js";
-import { buildActionLua, type ActionAccepted, type SafeAction } from "./actions.js";
+import {
+  buildActionLua,
+  buildButtonOwnerLua,
+  type ActionAccepted,
+  type ButtonOwnerLookup,
+  type SafeAction,
+} from "./actions.js";
 import { TtsProtocolError, TtsRequestAbortedError } from "./errors.js";
 import type { BridgeDiagnostic, ExecuteLuaOptions } from "./external-editor-client.js";
 import { ExternalEditorClient } from "./external-editor-client.js";
 import {
   buildGameStateLua,
+  buildGetObjectButtonsLua,
   buildGetObjectLua,
   buildMotionStateLua,
   type GameState,
   type GameStateQuery,
   type MotionState,
+  type ObjectButtonsLookup,
   type ObjectLookup,
   type ObjectSummary,
 } from "./state.js";
@@ -81,6 +89,26 @@ const objectLookupSchema = z.discriminatedUnion("available", [
   z.object({ available: z.literal(false) }).strict(),
   z.object({ available: z.literal(true), object: objectSummarySchema }).strict(),
 ]) as z.ZodType<ObjectLookup>;
+const objectButtonSummarySchema = z
+  .object({
+    enabled: z.boolean(),
+    index: z.number().int().nonnegative(),
+    label: z.string(),
+    tooltip: z.string(),
+  })
+  .strict();
+const objectButtonsLookupSchema = z.discriminatedUnion("available", [
+  z.object({ available: z.literal(false) }).strict(),
+  z
+    .object({
+      available: z.literal(true),
+      buttons: z.array(objectButtonSummarySchema).max(64),
+      guid: z.string(),
+      name: z.string().optional(),
+      redacted: z.literal(true).optional(),
+    })
+    .strict(),
+]) as z.ZodType<ObjectButtonsLookup>;
 const motionStateSchema = z
   .object({
     exists: z.boolean(),
@@ -92,10 +120,13 @@ const motionStateSchema = z
 const actionAcceptedSchema = z
   .object({
     accepted: z.literal(true),
-    action: z.enum(["move", "flip", "roll", "shuffle", "deal"]),
+    action: z.enum(["move", "flip", "roll", "shuffle", "deal", "press_button"]),
     guid: z.string(),
   })
   .strict() as z.ZodType<ActionAccepted>;
+const buttonOwnerLookupSchema = z
+  .object({ button_owner_guid: z.string().min(1).max(64) })
+  .strict() as z.ZodType<ButtonOwnerLookup>;
 const pingSchema = z.object({ pong: z.literal(true) }).strict();
 
 export interface ConnectionStatus {
@@ -180,6 +211,13 @@ export class TtsController {
     return this.#execute(buildGetObjectLua(guid, this.#config.view), objectLookupSchema);
   }
 
+  public getObjectButtons(guid: string): Promise<ObjectButtonsLookup> {
+    return this.#execute(
+      buildGetObjectButtonsLua(guid, this.#config.view),
+      objectButtonsLookupSchema,
+    );
+  }
+
   public performAction(action: SafeAction, signal?: AbortSignal): Promise<ActionResult> {
     if (!this.#config.allowWrite) {
       return Promise.reject(
@@ -204,11 +242,21 @@ export class TtsController {
   ): Promise<ActionResult> {
     const startedAt = Date.now();
     throwIfMutationAborted(signal);
+    const buttonOwner =
+      action.kind === "press_button"
+        ? await this.#execute(
+            buildButtonOwnerLua(action, this.#config.view),
+            buttonOwnerLookupSchema,
+            signal ? { signal } : {},
+          )
+        : undefined;
+    throwIfMutationAborted(signal);
     const accepted = await this.#execute(
-      buildActionLua(action, this.#config.view),
+      buildActionLua(action, this.#config.view, buttonOwner?.button_owner_guid),
       actionAcceptedSchema,
       {
         mayMutate: true,
+        ...(buttonOwner ? { targetGuid: buttonOwner.button_owner_guid } : {}),
         ...(signal ? { signal } : {}),
       },
     );
